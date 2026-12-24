@@ -10,10 +10,10 @@ from typing import Any, Optional
 
 import streamlit as st
 
-# ---------- Ayarlar ----------
-st.set_page_config(page_title="Kadıköy Kentsel Dönüşüm Teklif Motoru", layout="wide")
+# ---------- Sayfa ----------
+st.set_page_config(page_title="Kadıköy Teklif Motoru", layout="wide")
 st.title("Kadıköy Kentsel Dönüşüm Teklif Motoru — 1. Aşama")
-st.caption("Öneri → Onay → Kesin Hesap akışıyla çalışır. Fikirtepe modülü bu sürümde devre dışıdır.")
+st.caption("Öneri → Onay → Kesin Hesap. Fikirtepe modülü bu sürümde devre dışıdır.")
 
 
 # ---------- Yardımcılar ----------
@@ -212,7 +212,7 @@ class ApprovalGate:
             raise MissingDataError("Eksik/onaysız veri: " + ", ".join(labels))
 
 
-# ---------- PDF Okuyucu ----------
+# ---------- PDF ----------
 def read_pages(path: str) -> list[tuple[int, str]]:
     try:
         import pdfplumber
@@ -267,7 +267,7 @@ def extract_fields(pages: list[tuple[int, str]]) -> dict[str, Field]:
     return out
 
 
-# ---------- Bölge Kuralları ----------
+# ---------- Bölgeler ----------
 SEREFIYE_DEFAULT = {
     "kat": {"zemin": 0.95, "1": 0.97, "2_4": 1.00, "5_7": 1.03, "8_plus": 1.06},
     "cephe": {"cadde": 1.05, "bahce": 1.03, "ara": 1.00, "kor": 0.97},
@@ -322,7 +322,7 @@ def propose_region(mahalle: str) -> str:
     return MAHALLE_REGION.get(tr_normalize(mahalle), "genel_kadikoy")
 
 
-# ---------- Hesap Motoru ----------
+# ---------- Motor ----------
 def _kat_key(kat: int) -> str:
     if kat <= 0: return "zemin"
     if kat == 1: return "1"
@@ -364,7 +364,6 @@ def _group_units(units: list[ExistingUnit], serefiye: dict):
     for u in units:
         key = (u.malik_adi or "").strip() or u.id
         groups.setdefault(key, {"id": key, "adi": key, "units": []})["units"].append(u)
-
     out = []
     for g in groups.values():
         us = g["units"]
@@ -546,7 +545,7 @@ def result_to_markdown(result: OfferResult) -> str:
     return "\n".join(lines)
 
 
-# ---------- Streamlit Arayüzü ----------
+# ---------- Arayüz ----------
 if "gate" not in st.session_state:
     st.session_state.gate = ApprovalGate()
 gate: ApprovalGate = st.session_state.gate
@@ -558,11 +557,9 @@ with st.sidebar:
         with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp:
             tmp.write(uploaded.getvalue())
             pages = read_pages(tmp.name)
-        extracted = extract_fields(pages)
-        for f in extracted.values():
+        for f in extract_fields(pages).values():
             gate.register(f)
         st.success("PDF'ten veriler çıkarıldı. Ana ekranda onaylayın.")
-
     st.divider()
     st.caption("Çıkarılan her alan onay bekler. Onaylanmayan veri kesin hesaba girmez.")
 
@@ -596,10 +593,6 @@ for i, key in enumerate(field_order):
 st.divider()
 st.subheader("2) Mevcut Bağımsız Bölümler")
 if "units" not in gate.fields or not gate.fields["units"].approved:
-    with st.expander("Örnek veriyle doldur (demo)", expanded=False):
-        if st.button("Demo birimleri yükle"):
-            demo_units = [
-                ExistingUnit("B1", "daire", 100, 3, "cadde", "deniz", True, False, None, "Ayşe Yılmaz"),
-                ExistingUnit("B2", "daire", 90, 2, "ara", "yok", True, False, None, "Mehmet Demir"),
-                ExistingUnit("B3", "daire", 110, 5, "cadde", "deniz", True, True, None, "Ayşe Yılmaz"),
-                ExistingUnit("B4", "
+    if st.button("Demo birimleri yükle"):
+        demo_units = [
+            ExistingUnit("
