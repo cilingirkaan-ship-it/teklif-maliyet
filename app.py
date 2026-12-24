@@ -595,4 +595,107 @@ st.subheader("2) Mevcut Bağımsız Bölümler")
 if "units" not in gate.fields or not gate.fields["units"].approved:
     if st.button("Demo birimleri yükle"):
         demo_units = [
-            ExistingUnit("
+            ExistingUnit("B1", "daire", 100, 3, "cadde", "deniz", True, False, None, "Ayşe Yılmaz"),
+            ExistingUnit("B2", "daire", 90, 2, "ara", "yok", True, False, None, "Mehmet Demir"),
+            ExistingUnit("B3", "daire", 110, 5, "cadde", "deniz", True, True, None, "Ayşe Yılmaz"),
+            ExistingUnit("B4", "dukkan", 45, 0, "cadde", "yok", False, False, None, "Kafe Ltd."),
+        ]
+        gate.propose("units", "Mevcut bağımsız bölümler", demo_units, Source.USER)
+        gate.approve("units")
+        st.rerun()
+    with st.form("unit_form", clear_on_submit=True):
+        c1, c2, c3, c4 = st.columns(4)
+        uid = c1.text_input("ID", "B1")
+        tur = c2.selectbox("Tür", ["daire", "dukkan"])
+        m2 = c3.number_input("m²", min_value=1.0, value=100.0)
+        kat = c4.number_input("Kat", min_value=0, value=3)
+        c5, c6 = st.columns(2)
+        cephe = c5.selectbox("Cephe", ["cadde", "bahce", "ara", "kor"])
+        manzara = c6.selectbox("Manzara", ["deniz", "park", "yok"])
+        c7, c8, c9 = st.columns(3)
+        balkon = c7.checkbox("Balkon")
+        otopark = c8.checkbox("Otopark")
+        malik = c9.text_input("Malik adı", "")
+        if st.form_submit_button("Birim ekle"):
+            gate.fields.setdefault("units", Field(key="units", label="Mevcut bağımsız bölümler", value=[], source=Source.USER, approved=True))
+            gate.fields["units"].value.append(ExistingUnit(uid, tur, m2, kat, cephe, manzara, balkon, otopark, None, malik or None))
+            st.success("Birim eklendi.")
+else:
+    st.success(f"{len(gate.fields['units'].value)} mevcut bağımsız bölüm onaylandı.")
+
+st.divider()
+st.subheader("3) Bölge ve Paylaşım Önerisi")
+mahalle_val = gate.fields.get("mahalle").value if gate.fields.get("mahalle") and gate.fields["mahalle"].approved else ""
+if "region" not in gate.fields or not gate.fields["region"].approved:
+    region_key = propose_region(str(mahalle_val))
+    reg = REGIONS[region_key]
+    st.info(f"Mahalleye göre bölge önerisi: **{reg.name}**")
+    if st.button("Bölge önerisini onayla"):
+        gate.propose("region", "Bölge", region_key, Source.PROPOSAL, note=reg.not_)
+        gate.approve("region")
+        gate.propose("malik_payi", "Malik payı", reg.malik_payi_default, Source.PROPOSAL,
+                     note=f"Bölge aralığı: %{reg.malik_payi_min*100:.0f}-%{reg.malik_payi_max*100:.0f}")
+        gate.approve("malik_payi")
+        gate.propose("brut_katsayi", "Brüt katsayı", reg.brut_katsayi, Source.PROPOSAL)
+        gate.approve("brut_katsayi")
+        gate.propose("serefiye", "Şerefiye katsayıları", reg.serefiye, Source.PROPOSAL)
+        gate.approve("serefiye")
+        st.rerun()
+else:
+    reg = REGIONS[gate.fields["region"].value]
+    st.success(f"Bölge: {reg.name}")
+    st.success(f"Malik payı: %{gate.fields['malik_payi'].value*100:.1f}")
+    st.success(f"Brüt katsayı: {gate.fields['brut_katsayi'].value}")
+
+st.divider()
+st.subheader("4) Kesin Hesap ve Dağılım Şeması")
+if st.button("Kesin Hesabı Oluştur", type="primary"):
+    try:
+        gate.require(["ilce", "mahalle", "parsel_alan_m2", "kaks", "region", "malik_payi", "brut_katsayi", "units", "serefiye"])
+    except MissingDataError as e:
+        st.error(str(e))
+    else:
+        parcel = Parcel(
+            ilce=str(gate.fields["ilce"].value),
+            mahalle=str(gate.fields["mahalle"].value),
+            ada=str(gate.fields.get("ada").value or ""),
+            parsel=str(gate.fields.get("parsel").value or ""),
+            parsel_alan_m2=float(gate.fields["parsel_alan_m2"].value),
+            taks=float(gate.fields.get("taks").value or 0),
+            kaks=float(gate.fields["kaks"].value),
+            yencok=float(gate.fields.get("yencok").value or 0),
+            kat_adedi=int(gate.fields.get("kat_adedi").value or 0),
+        )
+        reg = REGIONS[gate.fields["region"].value]
+        result = compute_offer(
+            parcel, reg,
+            float(gate.fields["malik_payi"].value),
+            float(gate.fields["brut_katsayi"].value),
+            gate.fields["units"].value,
+            approvals=gate.events,
+        )
+        st.session_state.result = result
+        st.success("Kesin hesap oluşturuldu.")
+
+if "result" in st.session_state:
+    result: OfferResult = st.session_state.result
+    st.write(f"**Emsal:** {fmt_tr(result.emsal_alan)} m² | **Brüt:** {fmt_tr(result.brut_alan)} m²")
+    st.write(f"**Malik hakkı:** {fmt_tr(result.malik_m2)} m² | **Müteahhit:** {fmt_tr(result.muteahhit_m2)} m²")
+    st.dataframe([{
+        "Malik": r.malik_adi,
+        "Mevcut": f"{r.mevcut_tur} {fmt_tr(r.mevcut_m2)} m²",
+        "Hisse": f"%{fmt_tr(r.hisse*100, 1)}",
+        "m² Hakkı": fmt_tr(r.malik_m2_hakki),
+        "Yeni Slot": f"{r.yeni_slot_id} / kat {r.yeni_kat} / {r.yeni_cephe} / {r.yeni_manzara}",
+        "Şerefiye": fmt_tr(r.yeni_katsayi, 3),
+        "Yeni m²": fmt_tr(r.yeni_m2_onerisi),
+        "m² Farkı": fmt_tr(r.m2_farki),
+        "Değer Farkı": fmt_tr(r.deger_farki),
+    } for r in result.rows], use_container_width=True)
+    md = result_to_markdown(result)
+    st.download_button("Markdown Teklif İndir", md, file_name="teklif.md", mime="text/markdown")
+    st.download_button("JSON Teklif İndir",
+                       json.dumps(asdict(result), ensure_ascii=False, indent=2, default=str),
+                       file_name="teklif.json", mime="application/json")
+    if result.warnings:
+        st.warning("\n".join(result.warnings))
